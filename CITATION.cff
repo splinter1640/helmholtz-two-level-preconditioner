@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the thesis and this repository."
+title: "Two-level spectral Schwarz preconditioner for finite element Helmholtz problems"
+authors:
+  - family-names: Sahakyan
+    given-names: Marina
+year: 2026
+license: MIT
+repository-code: "https://github.com/splinter1640/helmholtz-two-level-preconditioner"
+abstract: "Research implementation of a two-level restricted additive Schwarz preconditioner with a spectral coarse space for finite element Helmholtz problems in urban acoustic simulations."

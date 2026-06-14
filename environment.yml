@@ -1,0 +1,14 @@
+name: fenicsx-complex
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy=1.26
+  - scipy
+  - mpi4py
+  - petsc4py=3.21
+  - fenics-dolfinx=0.9
+  - h5py
+  - pip
+  - pip:
+      - pymetis

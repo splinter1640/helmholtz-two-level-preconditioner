@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Large/generated numerical data
+data/*.npz
+data/*.npy
+outputs/
+logs/
+results/
+meshes/
+*.h5
+*.xdmf
+*.npy
+*.npz
+*.vtu
+*.vtk
+*.pvd
+
+# Local scratch folders
+scratch/
+tmp/
