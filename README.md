@@ -35,6 +35,9 @@ examples/
   run_box_example.sh      minimal example for a box/cube mesh
   run_city_server_case.sh template for a city run on the compute server
 
+experiments/
+  server_runs/            archival compute-server runners from the thesis
+
 docs/
   results.md              where to find result data from the thesis runs
 ```
@@ -106,6 +109,11 @@ python scripts/run_plain_gmres_box.py \
 
 The baseline script assembles the same finite element Helmholtz system, but
 solves it with GMRES without applying the two-level preconditioner.
+
+The `experiments/server_runs/` folder contains selected archival runners from
+the thesis compute-server workspace. They are useful for reproducing the
+reported server workflow, but they may contain server-specific paths and cleanup
+steps. For new runs, start from `examples/` and set paths explicitly.
 
 The main run parameters can be overridden with:
 
