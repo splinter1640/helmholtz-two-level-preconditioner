@@ -39,6 +39,7 @@ experiments/
   server_runs/            archival compute-server runners from the thesis
 
 docs/
+  run_on_server.md        copy-paste server run examples
   results.md              where to find result data from the thesis runs
 ```
 
@@ -114,6 +115,8 @@ The `experiments/server_runs/` folder contains selected archival runners from
 the thesis compute-server workspace. They are useful for reproducing the
 reported server workflow, but they may contain server-specific paths and cleanup
 steps. For new runs, start from `examples/` and set paths explicitly.
+
+For a complete copy-paste server example, see `docs/run_on_server.md`.
 
 The main run parameters can be overridden with:
 
