@@ -9,6 +9,10 @@ a spectral coarse space. The implementation is intended as research code: it
 documents the numerical experiments and solver workflow used in the thesis, but
 it is not packaged as a general-purpose acoustic simulation product.
 
+The partition-of-unity weights used by the preconditioner are constructed from
+the cell partition: raw weights are built by a core-to-overlap graph-layer ramp
+and then normalized pointwise over all patches covering each degree of freedom.
+
 ## Repository contents
 
 ```text
@@ -24,6 +28,7 @@ scripts/
   solve_twolevel.py       online GMRES solve
   run_offline.py          command-line entry point for offline setup
   run_solve.py            command-line entry point for online solve
+  run_plain_gmres_box.py  unpreconditioned GMRES baseline used for comparison
   params.py               default parameters and environment overrides
 
 examples/
@@ -87,6 +92,20 @@ export HELMHOLTZ_GMRES_HISTORY=outputs/gmres_history.txt
 
 python -m scripts.run_solve
 ```
+
+Plain unpreconditioned GMRES baseline:
+
+```bash
+python scripts/run_plain_gmres_box.py \
+  results/plain_case \
+  results/plain_summary.csv \
+  10 \
+  4.0 \
+  /path/to/volume_mesh_gbg.xdmf
+```
+
+The baseline script assembles the same finite element Helmholtz system, but
+solves it with GMRES without applying the two-level preconditioner.
 
 The main run parameters can be overridden with:
 

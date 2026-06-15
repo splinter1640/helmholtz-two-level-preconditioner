@@ -319,6 +319,14 @@ def solve_augmented_local_modes(
     if backend not in ("arpack", "arpack_then_dense"):
         raise ValueError(f"Unsupported HELMHOLTZ_LOCAL_EVP_BACKEND={backend!r}")
 
+    fixed_nloc = _env_int("HELMHOLTZ_NMODES_PER_PATCH", 0)
+    if verbose and fixed_nloc > 0:
+        print(
+            f"[aug-evp] patch={patch_index:03d} fixed mode selection: "
+            f"HELMHOLTZ_NMODES_PER_PATCH={fixed_nloc}",
+            flush=True,
+        )
+
     last_error: Exception | None = None
     best_vals = np.zeros(0, dtype=np.complex128)
     best_phi = np.zeros((n_star, 0), dtype=np.complex128)
@@ -339,8 +347,15 @@ def solve_augmented_local_modes(
             )
 
             phi_raw = vecs_raw[: data.n_star, :]
-            vals_kept, phi_kept = _filter_modes(vals_raw, phi_raw, rho=float(rho))
-            phi_kept = _normalize_A(phi_kept, data.A_star)
+
+            if fixed_nloc > 0:
+                keep = min(int(fixed_nloc), int(vals_raw.size))
+                vals_kept = vals_raw[:keep]
+                phi_kept = phi_raw[:, :keep]
+                phi_kept = _normalize_A(phi_kept, data.A_star)
+            else:
+                vals_kept, phi_kept = _filter_modes(vals_raw, phi_raw, rho=float(rho))
+                phi_kept = _normalize_A(phi_kept, data.A_star)
 
             best_vals = vals_kept
             best_phi = phi_kept
@@ -348,6 +363,9 @@ def solve_augmented_local_modes(
             raw_min_re = np.real(vals_raw).min() if vals_raw.size else float("nan")
             raw_max_re = np.real(vals_raw).max() if vals_raw.size else float("nan")
             frontier_crossed = bool(vals_raw.size > 0 and raw_min_re <= rho2)
+
+            if fixed_nloc > 0:
+                frontier_crossed = bool(vals_raw.size >= fixed_nloc)
 
             if verbose:
                 print(

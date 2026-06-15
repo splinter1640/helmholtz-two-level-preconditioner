@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 from mpi4py import MPI
-from dolfinx import fem, mesh as dmesh
+from dolfinx import fem
 
 from .params import PARAMS
 
@@ -28,31 +28,41 @@ class PartitionOfUnityData:
     ndofs_in_union: int
 
 
-def _cell_barycenters(mesh: dmesh.Mesh) -> np.ndarray:
-    gdim = mesh.geometry.dim
-    x = np.asarray(mesh.geometry.x[:, :gdim], dtype=np.float64)
-    dofmap = mesh.geometry.dofmap
-    n_cells = int(mesh.topology.index_map(mesh.topology.dim).size_local)
+def _cell_layer_distances(
+    core_cells: np.ndarray,
+    olap_cells: np.ndarray,
+    cell_adjacency: list[np.ndarray],
+) -> dict[int, int]:
+    """Graph distance from the non-overlapping core inside the overlap patch."""
+    olap_set = set(np.asarray(olap_cells, dtype=np.int32).tolist())
+    current = set(np.asarray(core_cells, dtype=np.int32).tolist()) & olap_set
+    distances = {int(c): 0 for c in current}
 
-    out = np.zeros((n_cells, gdim), dtype=np.float64)
-    for c in range(n_cells):
-        verts = dofmap[c]
-        out[c, :] = np.mean(x[verts], axis=0)
-    return out
+    layer = 0
+    while current:
+        layer += 1
+        next_front: set[int] = set()
+        for c in current:
+            for nb in cell_adjacency[int(c)]:
+                nb_i = int(nb)
+                if nb_i in olap_set and nb_i not in distances:
+                    distances[nb_i] = layer
+                    next_front.add(nb_i)
+        current = next_front
+
+    return distances
 
 
-def _structured_hat_value_1d(t: np.ndarray, center: float, half_width: float) -> np.ndarray:
-    hw = max(float(half_width), 1.0e-15)
-    return np.maximum(1.0 - np.abs(t - float(center)) / hw, 0.0)
-
-
-def _build_structured_pou(
-    mesh: dmesh.Mesh,
+def _build_core_overlap_ramp_pou(
+    mesh,
     V: fem.FunctionSpace,
     *,
     decomposition: dict,
 ) -> PartitionOfUnityData:
+    cells_core = _to_np_int_list(decomposition["cells_core"])
     cells_olap = _to_np_int_list(decomposition["cells_olap"])
+    cell_adjacency = _to_np_int_list(decomposition["cell_adjacency"])
+    dofs_core = _to_np_int_list(decomposition["dofs_core"])
     dofs_olap = _to_np_int_list(decomposition["dofs_olap"])
 
     X = np.asarray(V.tabulate_dof_coordinates(), dtype=np.float64)
@@ -60,40 +70,38 @@ def _build_structured_pou(
         raise RuntimeError(f"Unexpected dof coordinate shape: {X.shape}")
 
     n_global = X.shape[0]
-    gdim = mesh.geometry.dim
-    X = X[:, :gdim]
-
-    cell_bc = _cell_barycenters(mesh)
+    overlap_layers = max(0, int(np.asarray(decomposition["overlap_layers"]).reshape(-1)[0]))
 
     raw_weights: list[np.ndarray] = []
     support_masks: list[np.ndarray] = []
 
-    for i, cell_ids in enumerate(cells_olap):
-        cell_ids = np.asarray(cell_ids, dtype=np.int32).reshape(-1)
+    for i, olap_i in enumerate(cells_olap):
+        core_i = np.asarray(cells_core[i], dtype=np.int32).reshape(-1)
+        olap_i = np.asarray(olap_i, dtype=np.int32).reshape(-1)
 
-        if cell_ids.size == 0:
+        if olap_i.size == 0:
             raw_weights.append(np.zeros(n_global, dtype=np.float64))
             support_masks.append(np.zeros(n_global, dtype=bool))
             continue
 
-        bc_i = np.asarray(cell_bc[cell_ids, :], dtype=np.float64)
-        if bc_i.ndim == 1:
-            bc_i = bc_i.reshape(1, -1)
+        distances = _cell_layer_distances(core_i, olap_i, cell_adjacency)
+        cell_weights = np.zeros(olap_i.size, dtype=np.float64)
+        denom = float(overlap_layers + 1)
+        for j, c in enumerate(olap_i.tolist()):
+            d = distances.get(int(c))
+            if d is None:
+                continue
+            cell_weights[j] = max(0.0, 1.0 - float(d) / denom)
 
-        mins = np.asarray(np.min(bc_i, axis=0), dtype=np.float64).reshape(-1)
-        maxs = np.asarray(np.max(bc_i, axis=0), dtype=np.float64).reshape(-1)
+        w = np.zeros(n_global, dtype=np.float64)
+        for c, cw in zip(olap_i.tolist(), cell_weights.tolist()):
+            if cw <= 0.0:
+                continue
+            cell_dofs = np.asarray(V.dofmap.cell_dofs(int(c)), dtype=np.int32)
+            w[cell_dofs] = np.maximum(w[cell_dofs], float(cw))
 
-        if mins.size != gdim or maxs.size != gdim:
-            raise RuntimeError(
-                f"Patch {i}: expected mins/maxs of size {gdim}, got {mins.size}/{maxs.size}"
-            )
-
-        centers = 0.5 * (mins + maxs)
-        half_widths = 0.5 * np.maximum(maxs - mins, 1.0e-15)
-
-        w = np.ones(n_global, dtype=np.float64)
-        for d in range(gdim):
-            w *= _structured_hat_value_1d(X[:, d], centers[d], half_widths[d])
+        core_dofs_i = np.asarray(dofs_core[i], dtype=np.int32).reshape(-1)
+        w[core_dofs_i] = 1.0
 
         support = np.zeros(n_global, dtype=bool)
         dofs_i = np.asarray(dofs_olap[i], dtype=np.int32).reshape(-1)
@@ -138,7 +146,7 @@ def _build_structured_pou(
         max_dev = 0.0
 
     if PARAMS.verbose:
-        tprint(f"[pou] structured sum-to-one: max|sum_i chi_i - 1| = {max_dev:.3e}")
+        tprint(f"[pou] core-overlap ramp sum-to-one: max|sum_i chi_i - 1| = {max_dev:.3e}")
 
     return PartitionOfUnityData(
         chi_full=chi_full,
@@ -148,19 +156,16 @@ def _build_structured_pou(
 
 
 def _build_from_partition_data(
-    mesh: dmesh.Mesh,
+    mesh,
     V: fem.FunctionSpace,
     *,
     decomposition: dict,
 ) -> PartitionOfUnityData:
-    # Paper-faithful override:
-    # do not use pure 1/multiplicity weighting;
-    # reuse geometric hat construction on the current overlap geometry.
-    return _build_structured_pou(mesh, V, decomposition=decomposition)
+    return _build_core_overlap_ramp_pou(mesh, V, decomposition=decomposition)
 
 
 def build_partition_of_unity(
-    mesh: dmesh.Mesh,
+    mesh,
     V: fem.FunctionSpace,
     *,
     decomposition: dict,
@@ -168,7 +173,7 @@ def build_partition_of_unity(
     mode = PARAMS.pou_mode
 
     if mode == "structured_hats":
-        out = _build_structured_pou(mesh, V, decomposition=decomposition)
+        out = _build_core_overlap_ramp_pou(mesh, V, decomposition=decomposition)
     elif mode == "from_partition_data":
         out = _build_from_partition_data(mesh, V, decomposition=decomposition)
     else:
